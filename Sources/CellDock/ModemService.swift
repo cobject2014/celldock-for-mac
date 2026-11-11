@@ -821,6 +821,33 @@ final class ModemService {
         }
     }
 
+    // A new registry identity on the same port cannot inherit the old call or
+    // media route. Retire only local ownership; fresh discovery will query CLCC
+    // before initialization and will not send the old session's ATH/QPCMV.
+    @discardableResult
+    func retireReenumeratedCallSession() -> Bool {
+        guard callSnapshot.phase == .recovering,
+              !callActionInFlight, !euiccOperationInFlight,
+              let modem, modemRegistryID != 0, modemLocationID != 0,
+              celldock_modem_location_id(modem) == modemLocationID else { return false }
+        let registryID = celldock_modem_registry_id(modem)
+        guard registryID != 0, registryID != modemRegistryID else { return false }
+        cancelQDCInitializationRetry()
+        cancelPendingQDCMediaSession()
+        invalidateCallAction()
+        voiceAudio.setMediaEnabled(false)
+        guard stopVoiceAudioAndWait(), !voiceAudio.hasUnresolvedUACCleanup else { return false }
+        reconnectLocationID = modemLocationID
+        celldock_modem_close(modem)
+        resetSMSConnectionState()
+        resetCallConnectionState(disconnected: false, endReason: .statusUnknown)
+        modemRegistryID = 0
+        modemGeneration &+= 1
+        snapshot = ModemSnapshot(state: .disconnected)
+        publishSnapshot(snapshot)
+        return true
+    }
+
     func hangUp(completion: @escaping (ModemActionResult) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
@@ -2627,6 +2654,10 @@ final class ModemService {
                     ? connectedModemMatchesExpectedIdentity()
                     : recordConnectedModemIdentity()
                 if wasRecoveringCall, !sameDevice {
+                    // The modem may re-enumerate after a USB fault during hangup.
+                    // Do not keep reopening and rejecting that new instance until
+                    // timeout, nor transfer the old session's commands to it.
+                    if retireReenumeratedCallSession() { return }
                     celldock_modem_close(modem)
                     callSnapshot.phase = .recovering
                     callSnapshot.lastError = L10n.tr("原通话模块身份不匹配，拒绝连接其他模块。")
@@ -3328,9 +3359,10 @@ final class ModemService {
             as: UTF8.self
         )
         let acceptsCallInfo = commandStreamAcceptsCallInfo
+        let generation = modemGeneration
         guard !text.isEmpty else { return }
         queue.async { [weak self] in
-            guard let self, self.isRunning else { return }
+            guard let self, self.isRunning, self.modemGeneration == generation else { return }
             self.consumeURCBytes(text, acceptsCallInfo: acceptsCallInfo)
         }
     }

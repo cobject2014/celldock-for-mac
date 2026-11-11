@@ -106,6 +106,33 @@ for unresolved in [false, true] {
     precondition(!blocked.operations.contains("resetLocal") && !blocked.operations.contains("detect"))
     precondition(closedHandles.isEmpty && blocked.modemRegistryID == 100)
 }
+discoveredRegistryID = 101
+discoveredLocationID = 42
+let reenumerated = Service()
+reenumerated.callSnapshot.recoveryTimedOut = false
+closedHandles = []
+precondition(reenumerated.retireReenumeratedCallSession(), "A replacement USB instance must retire the stale session before the recovery deadline")
+precondition(reenumerated.callSnapshot.phase == .unavailable)
+precondition(reenumerated.modemRegistryID == 0 && reenumerated.modemGeneration == 8)
+precondition(reenumerated.reconnectLocationID == 42 && closedHandles == [1])
+precondition(!reenumerated.operations.contains("detect"), "Fresh detection must run on the next tick, not recursively")
+for scenario in 0..<7 {
+    let blocked = Service()
+    discoveredRegistryID = 101
+    discoveredLocationID = 42
+    switch scenario {
+    case 0: discoveredRegistryID = 100
+    case 1: discoveredLocationID = 43
+    case 2: blocked.callActionInFlight = true
+    case 3: blocked.euiccOperationInFlight = true
+    case 4: blocked.audioStopped = false
+    case 5: blocked.voiceAudio.hasUnresolvedUACCleanup = true
+    default: discoveredRegistryID = 0
+    }
+    precondition(!blocked.retireReenumeratedCallSession())
+    precondition(!blocked.operations.contains("resetLocal"))
+    precondition(blocked.modemRegistryID == 100)
+}
 print("Call recovery reconnect safety tests passed")
 """
 let directory = FileManager.default.temporaryDirectory.appendingPathComponent("celldock-reconnect-\(UUID().uuidString)")

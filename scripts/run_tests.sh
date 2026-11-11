@@ -33,6 +33,7 @@ swiftc -swift-version 5 \
   -o "$ROOT/.build/self-tests/CallRecoverySelfTests"
 "$ROOT/.build/self-tests/CallRecoverySelfTests"
 xcrun swift "$ROOT/Tests/CallRecoveryReconnectSelfTests.swift"
+xcrun swift "$ROOT/Tests/CallRecoveryStreamGenerationSelfTests.swift"
 xcrun swift "$ROOT/Tests/CallRecoveryAudioErrorSelfTests.swift"
 swiftc -swift-version 5 -parse-as-library -framework AppKit \
   "$ROOT/Sources/CellDock/AppTerminationCoordinator.swift" \
