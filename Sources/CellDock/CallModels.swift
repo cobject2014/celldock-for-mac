@@ -3,9 +3,10 @@ import Foundation
 struct CallRecoveryDeadline {
     private var startedAt: TimeInterval?
 
-    // Use monotonic time. Repeated failure publications must not extend the deadline.
+    // Hangup and recovery share one monotonic deadline. Retrying hangup must
+    // not grant another full recovery window.
     mutating func update(phase: CallPhase, now: TimeInterval) -> Bool {
-        guard phase == .recovering else {
+        guard phase == .recovering || phase == .ending else {
             startedAt = nil
             return false
         }

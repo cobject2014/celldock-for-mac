@@ -2382,7 +2382,7 @@ final class ModemService {
         publishCallSnapshot()
 
         var explicitEnd = false
-        if isOpen {
+        if isOpen, !callSnapshot.recoveryTimedOut {
             let hangup = callCommand("ATH", timeout: 3_000)
             let uppercase = hangup.output.uppercased()
             explicitEnd = uppercase.contains("NO CARRIER")
@@ -2391,6 +2391,8 @@ final class ModemService {
             ? L10n.tr("已收到 NO CARRIER，但仍需独立确认 CLCC 已清空")
             : L10n.tr("无法确认 CLCC 已清空")
         for attempt in 0 ..< 4 {
+            publishCallSnapshot()
+            guard !callSnapshot.recoveryTimedOut else { break }
             if attempt > 0 {
                 Thread.sleep(forTimeInterval: 0.2)
             }
@@ -2400,8 +2402,11 @@ final class ModemService {
                     reason: reason,
                     evidence: CallEndEvidence(source: reason == .localHangup ? .localAction : .internalFailure)
                 )
-            case let .present(calls):
-                if let primary = calls.first { applyCallInfo(primary) }
+            case .present:
+                // A still-active CLCC is evidence that hangup has not completed,
+                // not a transition back to active. Keep the shared deadline.
+                publishCallSnapshot()
+                guard !callSnapshot.recoveryTimedOut else { break }
                 if isOpen {
                     _ = callCommand("ATH", timeout: 3_000)
                 }

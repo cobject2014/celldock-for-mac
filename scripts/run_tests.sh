@@ -32,6 +32,7 @@ swiftc -swift-version 5 \
   "$ROOT/Tests/CallRecoverySelfTests.swift" \
   -o "$ROOT/.build/self-tests/CallRecoverySelfTests"
 "$ROOT/.build/self-tests/CallRecoverySelfTests"
+xcrun swift "$ROOT/Tests/CallHangupDeadlineSelfTests.swift"
 xcrun swift "$ROOT/Tests/CallRecoveryReconnectSelfTests.swift"
 xcrun swift "$ROOT/Tests/CallRecoveryStreamGenerationSelfTests.swift"
 xcrun swift "$ROOT/Tests/CallRecoveryAudioErrorSelfTests.swift"

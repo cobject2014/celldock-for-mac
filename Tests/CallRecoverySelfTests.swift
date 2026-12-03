@@ -19,6 +19,17 @@ struct CallRecoverySelfTests {
         precondition(!recovery.update(phase: .unavailable, now: 431))
         precondition(!recovery.update(phase: .recovering, now: 500))
         precondition(recovery.update(phase: .recovering, now: 530))
+        var hangup = CallRecoveryDeadline()
+        precondition(!hangup.update(phase: .ending, now: 600))
+        precondition(!hangup.update(phase: .recovering, now: 620))
+        precondition(!hangup.update(phase: .ending, now: 625))
+        precondition(hangup.update(phase: .recovering, now: 630),
+                     "A second hangup must not restart the original confirmation deadline")
+        precondition(hangup.update(phase: .ending, now: 640))
+        precondition(!hangup.update(phase: .idle, now: 641))
+        precondition(!hangup.update(phase: .ending, now: 700))
+        precondition(hangup.update(phase: .ending, now: 730),
+                     "Hangup confirmation itself must be bounded")
         let now = Date()
         for answered in [false, true] {
             let unknownRecord = CallHistoryRecord(
