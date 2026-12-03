@@ -99,8 +99,17 @@ else
 fi
 OUTPUT_DIR="$ROOT/outputs"
 APP="$OUTPUT_DIR/CellDock.app"
-ARCHIVE_ARCH="universal"
-BUILD_ARCH_OPTIONS=(--arch arm64 --arch x86_64)
+# Local builds default to Apple silicon; Universal 2 is opt-in.
+ARCHIVE_ARCH="${CELLDOCK_BUILD_ARCH:-arm64}"
+case "$ARCHIVE_ARCH" in
+  arm64) BUILD_ARCHS=(arm64); GO_ARCHS=(arm64) ;;
+  universal) BUILD_ARCHS=(arm64 x86_64); GO_ARCHS=(arm64 amd64) ;;
+  *) print -u2 "Unsupported CELLDOCK_BUILD_ARCH: $ARCHIVE_ARCH"; exit 1 ;;
+esac
+BUILD_ARCH_OPTIONS=()
+for architecture in "${BUILD_ARCHS[@]}"; do
+  BUILD_ARCH_OPTIONS+=(--arch "$architecture")
+done
 ZIP="$OUTPUT_DIR/CellDock-$VERSION-$ARCHIVE_ARCH$ARCHIVE_SUFFIX.zip"
 PUBLISH_ZIP="$OUTPUT_DIR/.CellDock-$VERSION-$ARCHIVE_ARCH$ARCHIVE_SUFFIX.$$.zip"
 STAGE_DIR="$(mktemp -d /tmp/CellDock-build.XXXXXX)"
@@ -159,9 +168,11 @@ VOWIFI_GO_ROOT="$ROOT/ThirdParty/vowifi-go"
   exit 1
 }
 mkdir -p "$STAGE_DIR/vowifi"
-for GO_ARCH in arm64 amd64; do
+VOWIFI_BINARIES=()
+for GO_ARCH in "${GO_ARCHS[@]}"; do
   OUTPUT_ARCH="$GO_ARCH"
   [[ "$GO_ARCH" == amd64 ]] && OUTPUT_ARCH="x86_64"
+  VOWIFI_BINARIES+=("$STAGE_DIR/vowifi/CellDockVoWiFiRuntime-$OUTPUT_ARCH")
   (
     cd "$VOWIFI_GO_ROOT"
     CGO_ENABLED=0 GOOS=darwin GOARCH="$GO_ARCH" \
@@ -170,9 +181,7 @@ for GO_ARCH in arm64 amd64; do
       ./cmd/celldock-vowifi-runtime
   )
 done
-lipo -create \
-  "$STAGE_DIR/vowifi/CellDockVoWiFiRuntime-arm64" \
-  "$STAGE_DIR/vowifi/CellDockVoWiFiRuntime-x86_64" \
+lipo -create "${VOWIFI_BINARIES[@]}" \
   -output "$STAGE_APP/$VOWIFI_RUNTIME_RELATIVE"
 chmod 0755 "$STAGE_APP/$VOWIFI_RUNTIME_RELATIVE"
 cp "$ROOT/Resources/app.celldock.mac.network.helper.plist" "$STAGE_APP/$PLIST_RELATIVE"
@@ -284,7 +293,7 @@ if [[ "$SIGNING_MODE" != development ]]; then
 fi
 # Check both slices of the extracted archive: a valid signature alone does not
 # guarantee that hardened-runtime builds can request privacy permissions.
-for architecture in arm64 x86_64; do
+for architecture in "${BUILD_ARCHS[@]}"; do
   VERIFY_ENTITLEMENTS="$VERIFY_DIR/CellDock-$architecture.entitlements"
   codesign --display --arch "$architecture" --entitlements - --xml \
     "$VERIFY_APP" > "$VERIFY_ENTITLEMENTS"
@@ -384,21 +393,19 @@ if [[ -d "$ROOT/Resources/ModuleVoice" ]]; then
   fi
 fi
 
-VERIFY_BINARY_ARCHS=" $(lipo -archs "$VERIFY_BINARY") "
-[[ "$VERIFY_BINARY_ARCHS" == *" arm64 "* && "$VERIFY_BINARY_ARCHS" == *" x86_64 "* ]] || {
-  print -u2 "Archive executable is not Universal 2 (arm64 + x86_64)."
-  exit 1
-}
-VERIFY_HELPER_ARCHS=" $(lipo -archs "$VERIFY_HELPER") "
-[[ "$VERIFY_HELPER_ARCHS" == *" arm64 "* && "$VERIFY_HELPER_ARCHS" == *" x86_64 "* ]] || {
-  print -u2 "Archive helper is not Universal 2 (arm64 + x86_64)."
-  exit 1
-}
-VERIFY_VOWIFI_ARCHS=" $(lipo -archs "$VERIFY_VOWIFI_RUNTIME") "
-[[ "$VERIFY_VOWIFI_ARCHS" == *" arm64 "* && "$VERIFY_VOWIFI_ARCHS" == *" x86_64 "* ]] || {
-  print -u2 "Archive VoWiFi runtime is not Universal 2 (arm64 + x86_64)."
-  exit 1
-}
+for binary in "$VERIFY_BINARY" "$VERIFY_HELPER" "$VERIFY_VOWIFI_RUNTIME"; do
+  actual_archs="$(lipo -archs "$binary")"
+  for architecture in "${BUILD_ARCHS[@]}"; do
+    [[ " $actual_archs " == *" $architecture "* ]] || {
+      print -u2 "Archive binary is missing $architecture: $binary"
+      exit 1
+    }
+  done
+  if [[ "$ARCHIVE_ARCH" == arm64 && "$actual_archs" != arm64 ]]; then
+    print -u2 "Expected arm64-only binary: $binary ($actual_archs)"
+    exit 1
+  fi
+done
 [[ "$(plutil -extract LSMinimumSystemVersion raw "$VERIFY_APP/Contents/Info.plist")" == "14.0" ]] || {
   print -u2 "Archive Info.plist does not require macOS 14.0."
   exit 1
